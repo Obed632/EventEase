@@ -67,16 +67,37 @@ class _RemindersScreenState extends State<RemindersScreen> {
       body: Consumer<EventProvider>(
         builder: (context, provider, child) {
           final now = DateTime.now();
-          final upcomingEvents = provider.events.where((event) {
-            if (event.reminderTime == null) return false;
-            if (!event.reminderTime!.isAfter(now)) return false;
-            if (_initialLastCheck != null) {
-              return event.reminderTime!.isAfter(_initialLastCheck!);
-            }
-            return true;
-          }).toList();
+          
+          // On crée une liste d'objets anonymes pour représenter chaque point de notification
+          final List<Map<String, dynamic>> allReminders = [];
 
-          upcomingEvents.sort((a, b) => a.reminderTime!.compareTo(b.reminderTime!));
+          for (var event in provider.events) {
+            // 1. Point de rappel personnalisé
+            if (event.reminderTime != null && event.reminderTime!.isAfter(now)) {
+              if (_initialLastCheck == null || event.reminderTime!.isAfter(_initialLastCheck!)) {
+                allReminders.add({
+                  'event': event,
+                  'time': event.reminderTime,
+                  'type': isFr ? 'Rappel personnalisé' : 'Custom Reminder',
+                });
+              }
+            }
+
+            // 2. Point de rappel automatique (10 min avant)
+            final tenMinBefore = event.date.subtract(const Duration(minutes: 10));
+            if (tenMinBefore.isAfter(now)) {
+              if (_initialLastCheck == null || tenMinBefore.isAfter(_initialLastCheck!)) {
+                allReminders.add({
+                  'event': event,
+                  'time': tenMinBefore,
+                  'type': isFr ? 'Rappel J-10 min' : '10-min Warning',
+                });
+              }
+            }
+          }
+
+          // Trier par heure de rappel
+          allReminders.sort((a, b) => (a['time'] as DateTime).compareTo(b['time'] as DateTime));
 
           return Container(
             width: double.infinity,
@@ -84,16 +105,22 @@ class _RemindersScreenState extends State<RemindersScreen> {
             color: isDark ? const Color(0xFF121212) : Colors.deepPurple.shade50,
             child: provider.isLoading
                 ? const Center(child: CircularProgressIndicator())
-                : upcomingEvents.isEmpty
+                : allReminders.isEmpty
                     ? _buildEmptyState(isDark, isFr)
                     : RefreshIndicator(
                         onRefresh: () => _handleRefresh(context),
                         child: ListView.builder(
                           padding: const EdgeInsets.all(16),
-                          itemCount: upcomingEvents.length,
+                          itemCount: allReminders.length,
                           itemBuilder: (context, index) {
-                            final event = upcomingEvents[index];
-                            return _buildReminderCard(event, isDark, isFr);
+                            final reminder = allReminders[index];
+                            return _buildReminderCard(
+                              reminder['event'] as Event, 
+                              reminder['time'] as DateTime,
+                              reminder['type'] as String,
+                              isDark, 
+                              isFr
+                            );
                           },
                         ),
                       ),
@@ -138,7 +165,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
     );
   }
 
-  Widget _buildReminderCard(Event event, bool isDark, bool isFr) {
+  Widget _buildReminderCard(Event event, DateTime reminderTime, String reminderType, bool isDark, bool isFr) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
@@ -187,9 +214,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        event.isProfessional 
-                            ? (isFr ? 'Professionnel' : 'Work') 
-                            : (isFr ? 'Personnel' : 'Personal'),
+                        reminderType, // Type de rappel (ex: "Rappel J-10 min")
                         style: TextStyle(
                           fontSize: 12,
                           color: event.categoryColor,
@@ -215,7 +240,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '${isFr ? 'Rappel' : 'Reminder'}: ${_formatDateTime(event.reminderTime!, isFr)}',
+                  '${isFr ? 'Rappel' : 'Reminder'}: ${_formatDateTime(reminderTime, isFr)}',
                   style: TextStyle(
                     fontSize: 14,
                     color: isDark ? const Color(0xFFB8A9E8) : Colors.deepPurple.shade700,
@@ -262,18 +287,6 @@ class _RemindersScreenState extends State<RemindersScreen> {
                     ),
                   ),
                 ],
-              ),
-            ],
-            if (event.description.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                event.description,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isDark ? Colors.white54 : Colors.grey.shade600,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
               ),
             ],
           ],

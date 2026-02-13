@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'home_screen.dart'; 
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import '../database/database_helper.dart';
+import '../services/auth_service.dart';
 import '../providers/user_provider.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -13,23 +13,24 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final AuthService _authService = AuthService();
   bool _isLoading = false;
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _handleLogin() async {
-    final username = _usernameController.text.trim();
+    final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
 
     // Validation des champs vides
-    if (username.isEmpty || password.isEmpty) {
+    if (email.isEmpty || password.isEmpty) {
       _showErrorMessage("Veuillez remplir tous les champs");
       return;
     }
@@ -39,25 +40,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      // Vérifier d'abord si l'utilisateur existe
-      final userExists = await DatabaseHelper.instance.userExistsByUsername(username);
-      
-      if (!userExists) {
-        _showErrorDialog(
-          "Aucun compte trouvé",
-          "Aucun compte n'existe avec ce nom d'utilisateur. Veuillez créer un compte d'abord.",
-        );
-        setState(() {
-          _isLoading = false;
-        });
-        return;
-      }
-
-      // Tenter l'authentification
-      final user = await DatabaseHelper.instance.authenticateUser(
-        username: username,
-        password: password,
-      );
+      // Tenter l'authentification avec Firebase
+      User? user = await _authService.signIn(email, password);
 
       setState(() {
         _isLoading = false;
@@ -66,11 +50,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (user != null) {
         // Connexion réussie
         if (mounted) {
-          Provider.of<UserProvider>(context, listen: false).setUser(
-            user['username'],
-            user['email'] ?? "",
-            imagePath: user['profilePicture'],
-          );
+          Provider.of<UserProvider>(context, listen: false).setUser(user);
           _showSuccessMessage("Connexion réussie !");
           Future.delayed(const Duration(milliseconds: 800), () {
             if (mounted) {
@@ -79,10 +59,10 @@ class _LoginScreenState extends State<LoginScreen> {
           });
         }
       } else {
-        // Mot de passe incorrect
+        // Erreur d'authentification
         _showErrorDialog(
-          "Mot de passe incorrect",
-          "Le mot de passe que vous avez entré est incorrect. Veuillez réessayer.",
+          "Erreur de connexion",
+          "Email ou mot de passe incorrect. Veuillez réessayer.",
         );
       }
     } catch (e) {
@@ -161,6 +141,54 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  void _showForgotPasswordDialog() {
+    final TextEditingController resetEmailController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Mot de passe oublié"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text("Entrez votre email pour recevoir un lien de réinitialisation."),
+            const SizedBox(height: 15),
+            TextField(
+              controller: resetEmailController,
+              decoration: InputDecoration(
+                hintText: "Email",
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
+                prefixIcon: const Icon(Icons.email),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Annuler"),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF7E57C2)),
+            onPressed: () async {
+              final email = resetEmailController.text.trim();
+              if (email.isNotEmpty) {
+                Navigator.pop(context); // Fermer la popup
+                try {
+                  await _authService.resetPassword(email);
+                  _showSuccessMessage("Email de réinitialisation envoyé !");
+                } catch (e) {
+                  _showErrorMessage("Erreur : ${e.toString()}");
+                }
+              }
+            },
+            child: const Text("Envoyer", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -226,9 +254,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 50),
                 // Champs de texte avec style moderne
                 _buildModernTextField(
-                  "Username", 
-                  Icons.person_outline, 
-                  controller: _usernameController,
+                  "Email", 
+                  Icons.email_outlined, 
+                  controller: _emailController,
                 ),
                 const SizedBox(height: 20),
                 _buildModernTextField(
@@ -241,7 +269,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () {},
+                    onPressed: _showForgotPasswordDialog,
                     child: const Text(
                       "Forgot password?", 
                       style: TextStyle(

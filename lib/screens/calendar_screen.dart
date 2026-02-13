@@ -282,7 +282,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           ),
           IconButton(
             icon: const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
-            onPressed: () => context.push('/add_event', extra: event),
+            onPressed: () => context.push('/event/${event.id}'),
           ),
         ],
       ),

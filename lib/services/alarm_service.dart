@@ -6,6 +6,8 @@ class AlarmService {
   factory AlarmService() => _instance;
   AlarmService._internal();
 
+  Function(AlarmSettings)? onRing;
+
   /// Initialisation du service (à appeler dans main.dart)
   Future<void> init() async {
     await Alarm.init();
@@ -14,7 +16,9 @@ class AlarmService {
     // Configurer le listener pour les alarmes qui sonnent
     Alarm.ringStream.stream.listen((alarmSettings) {
       print("🔔 DRIIIIING ! Alarme ID ${alarmSettings.id} sonne !");
-      // Ici on pourrait ajouter une logique supplémentaire si nécessaire
+      if (onRing != null) {
+        onRing!(alarmSettings);
+      }
     });
   }
 
@@ -43,16 +47,16 @@ class AlarmService {
         title: title,
         body: body,
         stopButton: 'Arrêter l\'alarme',
-        icon: 'notification_icon', // Assurez-vous d'avoir une icône de notif ou utilisez @mipmap/ic_launcher
+        icon: 'app_icon',
       ),
-      // Paramètres de volume
+      // Paramètres de volume (immédiat ou fondu très court)
       volumeSettings: VolumeSettings.fade(
-        volume: volume,
-        fadeDuration: const Duration(seconds: 3), // Fondu de 3 secondes
+        volume: 0.8,
+        fadeDuration: const Duration(seconds: 1),
         volumeEnforced: true,
       ),
       warningNotificationOnKill: true, // Très important pour iOS
-      androidFullScreenIntent: true, // Force l'écran à s'allumer sur Android
+      androidFullScreenIntent: true, // Force l'affichage en mode "Heure de l'alarme" sur Android
     );
 
     // Arrêter l'alarme si elle existe déjà pour éviter les conflits

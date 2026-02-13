@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../database/database_helper.dart';
+import '../services/auth_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -13,6 +14,7 @@ class _SignupScreenState extends State<SignupScreen> {
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final AuthService _authService = AuthService();
   bool _isLoading = false;
 
   @override
@@ -51,33 +53,25 @@ class _SignupScreenState extends State<SignupScreen> {
     });
 
     try {
-      // Vérifier si l'utilisateur existe déjà
-      final userExists = await DatabaseHelper.instance.checkUserExists(username);
+      // Créer le nouvel utilisateur Firebase
+      User? user = await _authService.signUp(email, password, username);
       
-      if (userExists) {
+      if (user != null) {
+        // Mettre à jour le nom d'affichage
+        await user.updateDisplayName(username);
+        
         setState(() {
           _isLoading = false;
         });
-        _showErrorDialog(
-          "Nom d'utilisateur déjà pris",
-          "Ce nom d'utilisateur existe déjà. Veuillez en choisir un autre.",
-        );
-        return;
-      }
 
-      // Créer le nouvel utilisateur
-      await DatabaseHelper.instance.createUser(
-        username: username,
-        email: email,
-        password: password,
-      );
-
-      setState(() {
-        _isLoading = false;
-      });
-
-      if (mounted) {
-        _showSuccessDialog();
+        if (mounted) {
+          _showSuccessDialog();
+        }
+      } else {
+        setState(() {
+          _isLoading = false;
+        });
+        _showErrorMessage("Erreur lors de la création du compte. L'email est peut-être déjà utilisé.");
       }
     } catch (e) {
       setState(() {

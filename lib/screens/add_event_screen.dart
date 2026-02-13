@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:geocoding/geocoding.dart';
 import '../models/event.dart';
 import '../providers/event_provider.dart';
 import '../services/notification_service.dart';
 import '../providers/settings_provider.dart';
+import 'location_picker_screen.dart';
 
 class AddEventScreen extends StatefulWidget {
   final Event? event;
@@ -25,6 +28,10 @@ class _AddEventScreenState extends State<AddEventScreen> {
   DateTime? _reminderDate;
   TimeOfDay? _reminderTime;
   bool _isProfessional = false;
+  final _guestController = TextEditingController();
+  List<Map<String, String>> _guests = [];
+  bool _isSearchingGuest = false;
+  LatLng? _selectedLatLng;
 
   @override
   void initState() {
@@ -37,6 +44,10 @@ class _AddEventScreenState extends State<AddEventScreen> {
       _selectedDate = e.date;
       _selectedTime = TimeOfDay.fromDateTime(e.date);
       _isProfessional = e.isProfessional;
+      _guests = List<Map<String, String>>.from(e.guests);
+      if (e.latitude != null && e.longitude != null) {
+        _selectedLatLng = LatLng(e.latitude!, e.longitude!);
+      }
       
       if (e.reminderTime != null) {
         _reminderDate = e.reminderTime;
@@ -44,6 +55,53 @@ class _AddEventScreenState extends State<AddEventScreen> {
       }
     }
   }
+
+  Future<void> _addGuest() async {
+    final email = _guestController.text.trim().toLowerCase();
+    if (email.isEmpty) return;
+
+    if (_guests.any((g) => g['email'] == email)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(isFr ? "Déjà ajouté" : "Already added"))
+      );
+      return;
+    }
+
+    setState(() => _isSearchingGuest = true);
+    
+    try {
+      final user = await Provider.of<EventProvider>(context, listen: false).findUserByEmail(email);
+      
+      if (user != null) {
+        setState(() {
+          _guests.add({
+            "email": user['email']!,
+            "uid": user['uid']!,
+            "username": user['username']!,
+          });
+          _guestController.clear();
+        });
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(isFr ? "Utilisateur non trouvé" : "User not found"))
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(isFr ? "Erreur : ${e.toString()}" : "Error: ${e.toString()}"))
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSearchingGuest = false);
+      }
+    }
+  }
+
+  bool get isFr => Provider.of<SettingsProvider>(context, listen: false).locale.languageCode == 'fr';
 
   @override
   Widget build(BuildContext context) {
@@ -97,13 +155,53 @@ class _AddEventScreenState extends State<AddEventScreen> {
               _buildInputCard(
                 icon: Icons.location_on,
                 label: isFr ? "LOCALISATION" : "LOCATION",
-                child: TextFormField(
-                  controller: _locationController,
-                  validator: (value) => value!.isEmpty ? (isFr ? 'Champ requis' : 'Required field') : null,
-                  decoration: InputDecoration(
-                    hintText: isFr ? "Où cela se passe-t-il ?" : "Where is it happening?", 
-                    border: InputBorder.none
-                  ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _locationController,
+                        validator: (value) => value!.isEmpty ? (isFr ? 'Champ requis' : 'Required field') : null,
+                        decoration: InputDecoration(
+                          hintText: isFr ? "Où cela se passe-t-il ?" : "Where is it happening?", 
+                          border: InputBorder.none
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.map, color: Color(0xFF7E57C2)),
+                      onPressed: () async {
+                        final LatLng? result = await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => LocationPickerScreen(
+                              initialLocation: _selectedLatLng,
+                            ),
+                          ),
+                        );
+                        
+                        if (result != null) {
+                          setState(() {
+                            _selectedLatLng = result;
+                          });
+                          
+                          // Géocodage inverse pour remplir l'adresse
+                          try {
+                            List<Placemark> placemarks = await placemarkFromCoordinates(
+                              result.latitude,
+                              result.longitude,
+                            );
+                            if (placemarks.isNotEmpty) {
+                              final place = placemarks.first;
+                              final address = "${place.street}, ${place.locality}";
+                              _locationController.text = address;
+                            }
+                          } catch (e) {
+                            debugPrint("Erreur géocodage: $e");
+                          }
+                        }
+                      },
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 20),
@@ -245,6 +343,49 @@ class _AddEventScreenState extends State<AddEventScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 20),
+
+              // SECTION INVITÉS
+              _buildInputCard(
+                icon: Icons.people_outline,
+                label: isFr ? "INVITÉS" : "GUESTS",
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _guestController,
+                            decoration: InputDecoration(
+                              hintText: isFr ? "Email de l'invité" : "Guest email",
+                              border: InputBorder.none,
+                            ),
+                            keyboardType: TextInputType.emailAddress,
+                          ),
+                        ),
+                        if (_isSearchingGuest)
+                          const SizedBox(width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 2))
+                        else
+                          IconButton(
+                            icon: const Icon(Icons.add_circle, color: Color(0xFF7E57C2)),
+                            onPressed: _addGuest,
+                          ),
+                      ],
+                    ),
+                    if (_guests.isNotEmpty)
+                      Wrap(
+                        spacing: 8,
+                        children: _guests.map((guest) => Chip(
+                          label: Text(guest['username'] ?? guest['email']!, style: const TextStyle(fontSize: 12)),
+                          onDeleted: () => setState(() => _guests.remove(guest)),
+                          deleteIconColor: Colors.red,
+                          backgroundColor: const Color(0xFFB8A9E8).withOpacity(0.3),
+                        )).toList(),
+                      ),
+                  ],
+                ),
+              ),
 
               const SizedBox(height: 40),
               ElevatedButton(
@@ -299,6 +440,9 @@ class _AddEventScreenState extends State<AddEventScreen> {
         date: eventDateTime,
         isProfessional: _isProfessional,
         reminderTime: finalReminderTime,
+        guests: _guests,
+        latitude: _selectedLatLng?.latitude,
+        longitude: _selectedLatLng?.longitude,
       );
 
       // Sauvegarder via Provider (qui gère automatiquement les notifications)

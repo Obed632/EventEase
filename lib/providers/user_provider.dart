@@ -1,40 +1,64 @@
 import 'package:flutter/material.dart';
-import '../database/database_helper.dart';
+import '../services/auth_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class UserProvider extends ChangeNotifier {
-  String? _username;
-  String? _email;
+  final AuthService _authService = AuthService();
+  User? _currentUser;
   String? _profilePicturePath;
 
-  String get username => _username ?? "Utilisateur";
-  String get email => _email ?? "non@connecte.com";
-  String? get profilePicturePath => _profilePicturePath;
-  bool get isLoggedIn => _username != null;
+  UserProvider() {
+    _loadProfilePicture();
+    _authService.user.listen((user) {
+      _currentUser = user;
+      notifyListeners();
+    });
+  }
 
-  void setUser(String name, String mail, {String? imagePath}) {
-    _username = name;
-    _email = mail;
-    _profilePicturePath = imagePath;
+  Future<void> _loadProfilePicture() async {
+    final prefs = await SharedPreferences.getInstance();
+    _profilePicturePath = prefs.getString('profile_picture_path');
+    notifyListeners();
+  }
+
+  String get username => _currentUser?.displayName ?? _currentUser?.email?.split('@')[0] ?? "Utilisateur";
+  String get email => _currentUser?.email ?? "non@connecte.com";
+  String? get profilePicturePath => _profilePicturePath; // Toujours local ou URL Firestore
+  bool get isLoggedIn => _currentUser != null;
+  String? get uid => _currentUser?.uid;
+
+  void setUser(User? user) {
+    _currentUser = user;
     notifyListeners();
   }
 
   Future<void> updateProfilePicture(String? path) async {
-    if (_username == null) return;
     _profilePicturePath = path;
-    await DatabaseHelper.instance.updateProfilePicture(_username!, path);
+    final prefs = await SharedPreferences.getInstance();
+    if (path != null) {
+      await prefs.setString('profile_picture_path', path);
+    } else {
+      await prefs.remove('profile_picture_path');
+    }
     notifyListeners();
   }
 
   Future<bool> updatePassword(String newPassword) async {
-    if (_username == null) return false;
-    await DatabaseHelper.instance.updatePassword(_username!, newPassword);
-    return true;
+    try {
+      await _currentUser?.updatePassword(newPassword);
+      return true;
+    } catch (e) {
+      debugPrint("Erreur changement mdp: $e");
+      return false;
+    }
   }
 
-  void logout() {
-    _username = null;
-    _email = null;
+  Future<void> logout() async {
+    await _authService.signOut();
     _profilePicturePath = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('profile_picture_path');
     notifyListeners();
   }
 }

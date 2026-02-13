@@ -8,6 +8,8 @@ import '../providers/event_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/user_provider.dart';
 import '../services/notification_service.dart';
+import '../services/auth_service.dart';
+import 'package:share_plus/share_plus.dart';
 
 
 class HomeScreen extends StatefulWidget {
@@ -21,10 +23,18 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    // VÉRIFIER LES PERMISSIONS AU LANCEMENT DU DASHBOARD
+    // VÉRIFIER LES PERMISSIONS ET ENREGISTRER LE PROFIL AU LANCEMENT DU DASHBOARD
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkPermissions();
+      _syncUserProfile();
     });
+  }
+
+  Future<void> _syncUserProfile() async {
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
+    if (userProvider.isLoggedIn) {
+      await AuthService().updateCurrentUserProfile(userProvider.username);
+    }
   }
 
   Future<void> _checkPermissions() async {
@@ -335,7 +345,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
     return GestureDetector(
-      onTap: () => context.push('/add_event', extra: event),
+      onTap: () => context.push('/event/${event.id}'),
       child: Container(
         margin: const EdgeInsets.only(bottom: 18),
         padding: const EdgeInsets.all(22),
@@ -406,36 +416,54 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(width: 12),
-            // Heure
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: event.isProfessional 
-                    ? const Color(0xFF9D7CF2).withOpacity(0.1)
-                    : const Color(0xFF4CAF50).withOpacity(0.1),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    timeStr, 
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold, 
-                      fontSize: 14,
-                      color: event.isProfessional 
-                          ? const Color(0xFF9D7CF2)
-                          : const Color(0xFF4CAF50),
-                    ),
+            const SizedBox(width: 8),
+            // Actions (Partage)
+            Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: event.isProfessional 
+                        ? const Color(0xFF9D7CF2).withOpacity(0.1)
+                        : const Color(0xFF4CAF50).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(15),
                   ),
-                  Text(
-                    dateStr, 
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey.shade600,
-                    ),
+                  child: Column(
+                    children: [
+                      Text(
+                        timeStr, 
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold, 
+                          fontSize: 14,
+                          color: event.isProfessional 
+                              ? const Color(0xFF9D7CF2)
+                              : const Color(0xFF4CAF50),
+                        ),
+                      ),
+                      Text(
+                        dateStr, 
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 8),
+                IconButton(
+                  icon: const Icon(Icons.share_outlined, size: 20),
+                  onPressed: () {
+                    final String shareText = "Rejoins-moi pour cet événement : ${event.title}\n"
+                        "Lieu : ${event.location}\n"
+                        "Date : ${DateFormat('dd MMM yyyy à HH:mm').format(event.date)}\n\n"
+                        "Ouvrir dans EventEase : eventease:///event/${event.id}";
+                    Share.share(shareText);
+                  },
+                  constraints: const BoxConstraints(),
+                  padding: EdgeInsets.zero,
+                ),
+              ],
             ),
           ],
         ),
@@ -448,18 +476,31 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = DateTime.now();
     final lastCheck = provider.lastNotificationCheck;
 
-    // On ne compte que les événements futurs qui n'ont pas encore été "vus"
-    return provider.events.where((event) {
-      if (event.reminderTime == null) return false;
-      if (!event.reminderTime!.isAfter(now)) return false;
-      
-      // Si on a déjà cliqué sur la cloche, on ne montre que les NOUVELLES notifications 
-      // créées/modifiées après cette date (approximé ici par la date de rappel)
-      if (lastCheck != null) {
-        return event.reminderTime!.isAfter(lastCheck);
+    int count = 0;
+    for (var event in provider.events) {
+      // 1. Rappel personnalisé
+      if (event.reminderTime != null && event.reminderTime!.isAfter(now)) {
+        if (lastCheck == null || event.reminderTime!.isAfter(lastCheck)) {
+          count++;
+        }
       }
-      return true;
-    }).length;
+      
+      // 2. Rappel automatique 10 min
+      final tenMinBefore = event.date.subtract(const Duration(minutes: 10));
+      if (tenMinBefore.isAfter(now)) {
+        if (lastCheck == null || tenMinBefore.isAfter(lastCheck)) {
+          count++;
+        }
+      }
+
+      // 3. Rappel au début (facultatif, si vous voulez qu'il apparaisse aussi dans la cloche)
+      if (event.date.isAfter(now)) {
+         if (lastCheck == null || event.date.isAfter(lastCheck)) {
+           // count++; // On peut l'ajouter si on veut aussi voir l'heure précise dans la cloche
+         }
+      }
+    }
+    return count;
   }
 
   Widget _buildBottomNav() {

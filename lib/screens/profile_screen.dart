@@ -189,7 +189,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 25),
                     child: Column(
                       children: [
-                        _buildProfileOption(context, Icons.security, isFr ? "Sécurité et Mot de passe" : "Security and Password", () => _showChangePasswordDialog(context, userProvider)),
+                         _buildProfileOption(context, Icons.security, isFr ? "Sécurité et Mot de passe" : "Security and Password", () => _showChangePasswordDialog(context, userProvider)),
                         const SizedBox(height: 20),
                         
                         // Bouton Déconnexion
